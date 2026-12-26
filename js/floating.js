@@ -67,9 +67,17 @@
     }
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
+    // 换画面、切走时手指可能收不到“抬起”，强制松开，免得视频一直点不到
+    function release() {
+      if (!list().length) return;
+      fingers = {}; grip = null; el.classList.remove('held'); o.onDrag(false);
+      if (start.far) save();
+    }
 
     return {
       refresh: refresh,
+      release: release,
       reset: function () { o.store.setPref(key(), {}); refresh(); },
       size: function () { return size; },
       setSize: function (n) { size = clampSize(n); resize(); save(); },

@@ -3,6 +3,8 @@
   'use strict';
   function create(boxId, onEvent) {
     var yt = null, ready = false, avoid = {}, pending = null, timer = null, loadingAPI = false, recued = false;
+    var accepted = '';         // 已经交给电台、算“正在放”的那首：它马上会进“最近听过”，不能因此又跳掉
+    var turn = 0;              // 第几个播放器，旧的发来的消息不理
     var primed = false;        // 放起来过一次没有。旧 iPad 上第一次必须由手指直接点视频，之后程序才能自己换歌
 
     function goodIndex(from) {
@@ -10,8 +12,10 @@
       for (var i = from; i < pl.length; i++) if (!avoid[pl[i]]) return i;
       return -1;
     }
+    function jump(n) { accepted = ''; yt.playVideoAt(n); }
     function run(cmd) {        // 没准备好就只记住最后一个
       if (!ready) { pending = cmd; return; }
+      accepted = '';
       if (cmd.seed) {
         recued = false;
         var o = {list: 'RD' + cmd.seed, listType: 'playlist', index: cmd.index};
@@ -28,29 +32,29 @@
         n = goodIndex(i + 1); recued = true;
         if (n > 0) { yt.cuePlaylist(pl, n); return; }
       }
-      if ((s === -1 || s === 3 || s === 1) && pl.length && d.video_id && avoid[d.video_id]) {
+      if ((s === -1 || s === 3 || s === 1) && pl.length && d.video_id && d.video_id !== accepted && avoid[d.video_id]) {
         n = goodIndex(i + 1);
-        if (n >= 0) { yt.playVideoAt(n); onEvent({t: 'skipped'}); } else onEvent({t: 'exhausted'});
+        if (n >= 0) { jump(n); onEvent({t: 'skipped'}); } else onEvent({t: 'exhausted'});
         return;
-      }
-      if (s === 0 && pl.length && i + 1 < pl.length) {
-        n = goodIndex(i + 1);
-        if (n < 0) { onEvent({t: 'exhausted'}); return; }
-        if (n > i + 1) { yt.playVideoAt(n); return; }
       }
       if (s === -1 && !primed) return;         // 第一次只是排好，还没放，不算听过
       onEvent({t: 'state', s: s, id: d.video_id || '', title: d.title || '', author: d.author || '', index: i, count: pl.length});
+      if (d.video_id) accepted = d.video_id;
+      if (s === 0 && pl.length && i + 1 < pl.length) {      // 先让电台知道放完了，再看下一首要不要跳
+        n = goodIndex(i + 1);
+        if (n < 0) onEvent({t: 'exhausted'}); else if (n > i + 1) { jump(n); onEvent({t: 'skipped'}); }
+      }
     }
     function build() {
-      var box = document.getElementById(boxId), el = document.createElement('div');
+      var box = document.getElementById(boxId), el = document.createElement('div'), mine = ++turn;
       box.textContent = ''; box.appendChild(el);
       yt = new YT.Player(el, {
         width: '100%', height: '100%',
         playerVars: {playsinline: 1, controls: 0, rel: 0, iv_load_policy: 3, cc_load_policy: 0, fs: 0, disablekb: 1, origin: location.origin},
         events: {
-          onReady: function () { ready = true; onEvent({t: 'ready'}); if (pending) { var c = pending; pending = null; run(c); } },
-          onStateChange: onState,
-          onError: function (e) { onEvent({t: 'error', code: e.data}); }
+          onReady: function () { if (mine !== turn) return; ready = true; onEvent({t: 'ready'}); if (pending) { var c = pending; pending = null; run(c); } },
+          onStateChange: function (e) { if (mine === turn && ready) onState(e); },
+          onError: function (e) { if (mine === turn) onEvent({t: 'error', code: e.data}); }
         }
       });
     }
@@ -79,13 +83,16 @@
       jumpGood: function () {
         if (!ready) return -1;
         var n = goodIndex(yt.getPlaylistIndex() + 1);
-        if (n >= 0) yt.playVideoAt(n);
+        if (n >= 0) jump(n);
         return n;
       },
-      reload: function () {
-        ready = false;
+      // cue：不再自己放，排好等人点（重建一次还不行时用）
+      reload: function (cue) {
+        ready = false; pending = null; accepted = ''; turn++;
+        if (cue) primed = false;
         try { if (yt) yt.destroy(); } catch (e) {}
-        yt = null; loadingAPI = !!window.YT;
+        yt = null;
+        if (!(window.YT && YT.Player)) { window.YT = undefined; loadingAPI = false; }      // 脚本只加载了一半，从头来
         load();
       }
     };

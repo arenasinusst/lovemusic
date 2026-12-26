@@ -136,7 +136,8 @@
     lists.forEach(function (l) { l.shown = -2; });       // 大小变了，歌词重新居中
     if (floating) floating.refresh();
   }
-  function setMode(m) { mode = m; document.body.dataset.mode = m; layout(); followCover(); draw(); drawLyrics(); }
+  function letGo() { floating.release(); scrub = null; document.body.classList.remove('dragging'); }
+  function setMode(m) { letGo(); mode = m; document.body.dataset.mode = m; layout(); followCover(); draw(); drawLyrics(); }
 
   // ---- 进度条 ----
   var seeks = [], scrub = null;
@@ -153,7 +154,7 @@
       if (e.type === 'pointerup') radio.seek(t);
       drawSeek();
     }
-    track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up);
+    track.addEventListener('pointerup', up); track.addEventListener('pointercancel', up); track.addEventListener('lostpointercapture', up);
     seeks.push({el: el, cur: cur, end: end, fill: fill, slide: slide});
   }
   function drawSeek() {
@@ -270,7 +271,7 @@
   window.addEventListener('orientationchange', function () { setTimeout(layout, 300); });
   window.addEventListener('online', function () { radio.setOnline(true); });
   window.addEventListener('offline', function () { radio.setOnline(false); });
-  document.addEventListener('visibilitychange', function () { radio.setVisible(!document.hidden); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) letGo(); radio.setVisible(!document.hidden); });
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });      // 两指捏合只改歌词大小，不放大网页
   setInterval(function () { radio.tick(); }, 1000);
   setInterval(drawLyrics, 80);

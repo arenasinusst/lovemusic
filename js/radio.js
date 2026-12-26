@@ -15,12 +15,15 @@
     var heard = false;                     // 播放器报过状态没有
     var lastHeard = 0, lastReload = 0, reloads = 0;
     var hidden = false, pauseWhenPlaying = false;
+    var tappedAt = 0, graceUntil = 0;      // 视频自己停下的时间；回到网页后几秒内的“暂停”算系统停的
+    var broken = false;                    // 断网期间歌放完了或报过错，原来那首接不上了
+    var fails = 0, retryAt = 0;            // 连着多少首放不了；歇到什么时候再试
 
     function now() { return env.now().getTime(); }
     function changed() { env.onChange(r); }
     function pick(list) { return list[Math.min(list.length - 1, Math.floor(env.random() * list.length))]; }
-    function ask() { wantPlay = true; recovering = false; pauseWhenPlaying = false; if (!askedAt || r.needsTap) askedAt = now(); r.needsTap = false; }
-    function pause() { wantPlay = false; askedAt = 0; r.needsTap = false; player.pause(); }
+    function ask() { wantPlay = true; recovering = false; pauseWhenPlaying = false; retryAt = 0; if (!askedAt || r.needsTap) askedAt = now(); r.needsTap = false; }
+    function pause() { wantPlay = false; askedAt = tappedAt = graceUntil = retryAt = 0; r.needsTap = false; player.pause(); }
     function syncAvoid() { player.setAvoid(store.avoidList()); }
 
     function pickSeed() {
@@ -46,7 +49,9 @@
       else jumpOrRemix();
     }
     function autoSkip(reason) {
-      if (!r.online) return;               // 断网时的报错不算数，连上再说
+      if (!r.online) { broken = true; return; }               // 断网时的报错不算数，连上再说
+      if (retryAt) return;
+      if (++fails >= 12) { fails = 6; askedAt = 0; retryAt = now() + 60000; r.status = '连着很多首都放不了，过一分钟再试'; return; }
       r.status = reason; lastId = '';
       if (++autoSkips >= 6) { autoSkips = 0; startMix(); } else advance();
     }
@@ -58,12 +63,17 @@
       if (m.count > 0) mixCount = m.count;
       r.isPlaying = s === 1;
       positionAt = now();
-      if (s === 1) { askedAt = 0; reloads = 0; r.needsTap = false; wantPlay = true; if (r.status === SLEPT) r.status = ''; }
-      if (s === 2 && !askedAt && !hidden) wantPlay = false;        // 用户在视频上点了暂停
+      if (s === 1) { askedAt = 0; reloads = 0; r.needsTap = false; wantPlay = !pauseWhenPlaying; if (r.status === SLEPT) r.status = ''; }
+      if (s === 2 && !askedAt && !hidden && wantPlay) {
+        if (now() < graceUntil) { graceUntil = 0; ask(); player.play(); }      // 刚回到网页：是系统停的，接着放
+        else { wantPlay = false; tappedAt = now(); }                           // 用户在视频上点了暂停
+      }
+      if (s === 3 && !askedAt && wantPlay) askedAt = now();                    // 放到一半卡住，也归看门狗管
       if (s === 5 && askedAt) r.needsTap = true;                   // 排好了，等用户点第一下
       if (s === 1 && pauseWhenPlaying) { pauseWhenPlaying = false; pause(); r.status = SLEPT; }
       if (s === 0) {
-        if (r.sleep && r.sleep.song === id) { r.sleep = null; pause(); r.status = SLEPT; return; }
+        if (!r.online) { broken = true; askedAt = 0; return; }
+        if (r.sleep && r.sleep.song === (id || lastId)) { r.sleep = null; pause(); pauseWhenPlaying = !single; r.status = SLEPT; return; }
         if (single || !mixCount || mixIndex >= mixCount - 1) advance(); else ask();     // 合辑里 YouTube 自己会接下一首
         return;
       }
@@ -98,17 +108,18 @@
       lastHeard = now();
       if (m.t === 'ready') {
         ready = true; syncAvoid();
-        if (recovering) startMix(r.current && r.current.id);
+        if (recovering && single) { lastId = ''; ask(); player.playOne(single.id); }
+        else if (recovering) startMix(r.current && r.current.id);
       } else if (m.t === 'time') {
         r.position = m.cur; r.duration = m.dur; positionAt = now();
         checkSleep();
         if (!single && r.current && checkedId !== r.current.id && r.duration > 0) {
           checkedId = r.current.id;
-          if (r.duration > r.channel.maxSeconds) autoSkip('太长的合集，跳过'); else autoSkips = 0;
+          if (r.duration > r.channel.maxSeconds) { fails = 0; autoSkip('太长的合集，跳过'); } else autoSkips = fails = 0;
         }
       } else if (m.t === 'state') handleState(m);
-      else if (m.t === 'skipped') r.status = '跳过刚听过的';
-      else if (m.t === 'exhausted') startMix();
+      else if (m.t === 'skipped') { if (wantPlay) ask(); r.status = '跳过刚听过的'; }
+      else if (m.t === 'exhausted') { if (wantPlay) startMix(); }
       else if (m.t === 'error') autoSkip('这首放不了，换一首');
       changed();
     };
@@ -129,7 +140,7 @@
       else { r.channel = {id: 'folder:' + folder.id, name: folder.name, seeds: seeds, maxSeconds: 720}; startMix(); }
       changed();
     };
-    r.next = function () { r.status = '下一首…'; autoSkips = 0; advance(); changed(); };
+    r.next = function () { r.status = '下一首…'; autoSkips = fails = 0; advance(); changed(); };
     r.dislike = function () { if (!r.current) return; store.ban(r.current); syncAvoid(); r.next(); };
     r.togglePlay = function () { if (r.isPlaying) pause(); else { ask(); player.play(); } changed(); };
     r.seek = function (t) {
@@ -146,14 +157,15 @@
       lastReload = lastHeard = askedAt = now(); reloads++;
       ready = heard = false; r.isPlaying = false; lastId = ''; r.needsTap = false; recovering = true; wantPlay = true;
       r.status = reloads > 3 ? '连不上 YouTube，稍后自动重试…' : '播放器卡住了，正在重新连接…';
-      player.reload();
+      player.reload(reloads > 1);          // 重建过一次还不行，就排好等人点
     }
     r.tick = function () {
       checkSleep();
+      if (retryAt && now() >= retryAt && r.online) startMix();
       if (askedAt && !hidden && r.online) {
         var waited = now() - askedAt;
         var blocked = playerState === 2 || playerState === 5;      // 确实是停着等人点；-1 也可能是网慢，所以还让看门狗管
-        if (heard && waited > 3000 && (blocked || playerState === -1)) r.needsTap = true;
+        if (heard && waited > 3000 && (blocked || playerState === -1 || (playerState === 3 && reloads && waited > 8000))) r.needsTap = true;
         if (!(r.needsTap && blocked) && waited > 25000 && now() - lastHeard > 20000 && now() - lastReload > (reloads >= 3 ? 60000 : 15000)) reload();
       }
       changed();
@@ -164,14 +176,19 @@
       if (!on) r.status = OFFLINE;
       else {
         r.status = '';
+        askedAt = 0; lastHeard = now();
         if (!ready) reload();
+        else if (wantPlay && broken) startMix(single ? single.id : r.current && r.current.id);
         else if (wantPlay) { if (!r.isPlaying) ask(); player.play(); }
+        broken = false;
       }
       changed();
     };
     // 切走再回来：iPad 会把视频停掉，回来接着放；放不起来 3 秒后会提示点一下
     r.setVisible = function (on) {
       hidden = !on;
+      if (!on && tappedAt && now() - tappedAt < 1000) wantPlay = true;       // 正要切走时停的，也是系统停的
+      if (on && wantPlay) graceUntil = now() + 3000;
       if (on && wantPlay && !r.isPlaying && ready && !r.needsTap && r.online) { askedAt = 0; ask(); player.play(); }
       changed();
     };

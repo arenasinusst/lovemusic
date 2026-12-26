@@ -83,7 +83,7 @@
       s.favorites = without(s.favorites, id);
     }
 
-    s.onChange = function (fn) { listeners.push(fn); };
+    s.onChange = function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (x) { return x !== fn; }); }; };
     s.isFavorite = function (id) { return has(s.favorites, id); };
     s.toggleFavorite = function (song) {
       if (s.isFavorite(song.id)) removeFavorite(song.id); else addFavorite(song);

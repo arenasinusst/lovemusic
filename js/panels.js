@@ -100,9 +100,9 @@
       }
     }
     var open = true, waiting = false;
-    store.onChange(function () { if (!open || waiting) return; waiting = true; setTimeout(function () { waiting = false; if (open) draw(); }, 0); });
+    var off = store.onChange(function () { if (!open || waiting) return; waiting = true; setTimeout(function () { waiting = false; if (open) draw(); }, 0); });
     draw();
-    return function () { open = false; };
+    return function () { open = false; off(); };
   }};
 
   // ---- 歌词设置 ----
