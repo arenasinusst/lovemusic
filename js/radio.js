@@ -68,8 +68,8 @@
         return;
       }
       var cur = r.current;
-      if (id && id === lastId && cur && cur.id === id && !cur.rawTitle && m.title) {       // 歌名后来才到，补上
-        r.current = {id: id, rawTitle: m.title, rawAuthor: m.author || cur.rawAuthor};
+      if (id && id === lastId && cur && cur.id === id && ((!cur.rawTitle && m.title) || (!cur.rawAuthor && m.author))) {       // 歌名、歌手后来才到，补上
+        r.current = {id: id, rawTitle: cur.rawTitle || m.title, rawAuthor: cur.rawAuthor || m.author || ''};
         store.fixHistory(r.current);
         return;
       }

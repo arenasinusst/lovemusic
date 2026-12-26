@@ -38,6 +38,7 @@
         if (n < 0) { onEvent({t: 'exhausted'}); return; }
         if (n > i + 1) { yt.playVideoAt(n); return; }
       }
+      if (s === -1 && !primed) return;         // 第一次只是排好，还没放，不算听过
       onEvent({t: 'state', s: s, id: d.video_id || '', title: d.title || '', author: d.author || '', index: i, count: pl.length});
     }
     function build() {
