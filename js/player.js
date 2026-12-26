@@ -7,6 +7,18 @@
     var turn = 0;              // 第几个播放器，旧的发来的消息不理
     var primed = false;        // 放起来过一次没有。旧 iPad 上第一次必须由手指直接点视频，之后程序才能自己换歌
 
+    var asked = null, cues = 0;    // 最后一个命令；它排好了几次
+    var lastCur = 0;               // 上次看到的播放时间，用来认广告
+
+    // YouTube 刚打开时会自己把同一首连排两次，这时点它必报错误 2、一直黑着。等一秒再排一次就好
+    function settle() {
+      var cmd = asked, mine = turn;
+      setTimeout(function () {
+        if (mine !== turn || cmd !== asked || primed || !ready || yt.getPlayerState() !== 5) return;
+        var pl = yt.getPlaylist() || [];
+        if (!cmd.seed) yt.cueVideoById(cmd.id); else if (pl.length) yt.cuePlaylist(pl, yt.getPlaylistIndex());
+      }, 1000);
+    }
     function goodIndex(from) {
       var pl = yt.getPlaylist() || [];
       for (var i = from; i < pl.length; i++) if (!avoid[pl[i]]) return i;
@@ -15,7 +27,7 @@
     function jump(n) { accepted = ''; yt.playVideoAt(n); }
     function run(cmd) {        // 没准备好就只记住最后一个
       if (!ready) { pending = cmd; return; }
-      accepted = '';
+      accepted = ''; asked = cmd; cues = 0;
       if (cmd.seed) {
         recued = false;
         var o = {list: 'RD' + cmd.seed, listType: 'playlist', index: cmd.index};
@@ -30,14 +42,15 @@
       }
       if (s === 5 && pl.length && !recued && avoid[pl[i]]) {                            // 排好的第一首刚听过：换成后面能放的
         n = goodIndex(i + 1); recued = true;
-        if (n > 0) { yt.cuePlaylist(pl, n); return; }
+        if (n > 0) { yt.cuePlaylist(pl, n); cues = 2; settle(); return; }
       }
+      if (s === 5 && !primed && ++cues === 2) settle();
+      if (s === -1 && !primed) return;         // 第一次只是排好，还没放，不算听过
       if ((s === -1 || s === 3 || s === 1) && pl.length && d.video_id && d.video_id !== accepted && avoid[d.video_id]) {
         n = goodIndex(i + 1);
         if (n >= 0) { jump(n); onEvent({t: 'skipped'}); } else onEvent({t: 'exhausted'});
         return;
       }
-      if (s === -1 && !primed) return;         // 第一次只是排好，还没放，不算听过
       onEvent({t: 'state', s: s, id: d.video_id || '', title: d.title || '', author: d.author || '', index: i, count: pl.length});
       if (d.video_id) accepted = d.video_id;
       if (s === 0 && pl.length && i + 1 < pl.length) {      // 先让电台知道放完了，再看下一首要不要跳
@@ -69,7 +82,11 @@
       document.head.appendChild(s);
     }
     timer = setInterval(function () {
-      if (ready && yt.getPlayerState && yt.getPlayerState() === 1) onEvent({t: 'time', cur: yt.getCurrentTime() || 0, dur: yt.getDuration() || 0});
+      if (!ready || !yt.getPlayerState) return;
+      var s = yt.getPlayerState(), cur = yt.getCurrentTime() || 0;
+      if (s === 1) onEvent({t: 'time', cur: cur, dur: yt.getDuration() || 0});
+      else if (s === -1 && cur > 0 && cur !== lastCur) onEvent({t: 'busy'});      // 放广告时状态停在 -1，只有时间在走
+      lastCur = cur;
     }, 250);
     load();
 

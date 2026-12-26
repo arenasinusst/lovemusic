@@ -118,6 +118,7 @@
           if (r.duration > r.channel.maxSeconds) { fails = 0; autoSkip('太长的合集，跳过'); } else autoSkips = fails = 0;
         }
       } else if (m.t === 'state') handleState(m);
+      else if (m.t === 'busy') { if (askedAt) askedAt = now(); r.needsTap = false; }      // 在放广告，不是卡住
       else if (m.t === 'skipped') { if (wantPlay) ask(); r.status = '跳过刚听过的'; }
       else if (m.t === 'exhausted') { if (wantPlay) startMix(); }
       else if (m.t === 'error') autoSkip('这首放不了，换一首');
