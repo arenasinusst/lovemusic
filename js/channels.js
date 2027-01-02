@@ -23,6 +23,10 @@
     ch('film', '电影原声', 'RxabLA7UQ9k WNIPqafd4As RgKAFK5djSk', 15),
     ch('french', '法语', 'VHoT4N43jK8 oiKj0Z_Xnjc')
   ];
+  // 网页版自己加的，App 没有：每天都在频道栏里，不参加轮换，免得和 App 的轮换对不上
+  // 合辑会混进电影配乐和流行钢琴，所以只放这份 2027-01-02 逐首核对过曲名的古典曲目单（only）
+  var piano = ch('piano', '钢琴', '4Tr0otuiQuU WNcsUNKlAKw wfF0zHeU3Zs YGRO05WcNDk WJ8RVjm49hE LdH1hSWGFGU S-Xm7s9eGxU MBOa-2b4uQQ tV5U8kVYS88 zucBfXpCA6s SrcOcKYQX3c -Bxpm0EmOMU FxhbAGwEYGQ cykgz9nIRtI b1wUNBxCsxc Y7UTWYO25Y4 WVsGf1ag6Us FZ651tNXp0Y uVxZzDC5aZI TL0xzp4zzBE EvNsPyp5O2I S8YhDR2fOUg Gus4dnQuiGk n2Tru4Qa3pc 3fhKaAX5dOc TQEpknjUeZg ThTU04p3drM UIXe7H52UkA BuN3yCmHb_U SCm9O2KNEX4 vJpAIOFN5WQ s_ST3hzMsVE sm9jjWcQGKs xUB-qW3Prc0 9AuzJ2GBCGw qLLbg3KHdAo vO4e0_D_p_c F6A7b-8QoL4 NJ8b-l1MfhA 6jSLH9CDPPQ Vufvc_BhGgU _GBExxogN9k 6O3AxPCyAjE PErbSeBCjdY r3LkTRYum4w RerGNR0Yesc jTDPm73mFxE xIqx0MOsNfo', 25);
+  piano.only = true;
   var personal = ch('personal', '私人电台', '');
   genres.forEach(function (c) { personal.seeds = personal.seeds.concat(c.seeds); });
   var hearts = ch('hearts', '红心电台', '');
@@ -49,5 +53,5 @@
     genres.forEach(function (c) { if (c.id === currentId && list.indexOf(c) < 0) list.splice(fixed.length, 0, c); });
     return list;
   }
-  LM.channels = {personal: personal, hearts: hearts, genres: genres, all: [personal, hearts].concat(genres), dayKey: dayKey, today: today};
+  LM.channels = {personal: personal, hearts: hearts, piano: piano, genres: genres, all: [personal, hearts, piano].concat(genres), dayKey: dayKey, today: today};
 })(this.LM = this.LM || {});

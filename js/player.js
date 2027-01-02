@@ -7,6 +7,7 @@
     var turn = 0;              // 第几个播放器，旧的发来的消息不理
     var primed = false;        // 放起来过一次没有。旧 iPad 上第一次必须由手指直接点视频，之后程序才能自己换歌
 
+    var mixed = false, stopping = false;      // 这个播放器排过合辑没有；刚为了换合辑停了一下
     var asked = null, cues = 0;    // 最后一个命令；它排好了几次
     var lastCur = 0;               // 上次看到的播放时间，用来认广告
 
@@ -16,7 +17,7 @@
       setTimeout(function () {
         if (mine !== turn || cmd !== asked || primed || !ready || yt.getPlayerState() !== 5) return;
         var pl = yt.getPlaylist() || [];
-        if (!cmd.seed) yt.cueVideoById(cmd.id); else if (pl.length) yt.cuePlaylist(pl, yt.getPlaylistIndex());
+        if (cmd.id) yt.cueVideoById(cmd.id); else if (pl.length) yt.cuePlaylist(pl, yt.getPlaylistIndex());
       }, 1000);
     }
     function goodIndex(from) {
@@ -28,14 +29,20 @@
     function run(cmd) {        // 没准备好就只记住最后一个
       if (!ready) { pending = cmd; return; }
       accepted = ''; asked = cmd; cues = 0;
-      if (cmd.seed) {
+      if (cmd.seed || cmd.ids) {
         recued = false;
+        // 直接换合辑，YouTube 会先放上一个合辑的歌，所以先停一下
+        if (mixed) { stopping = primed; yt.stopVideo(); }
+        mixed = true;
         var o = {list: 'RD' + cmd.seed, listType: 'playlist', index: cmd.index};
-        if (primed) yt.loadPlaylist(o); else yt.cuePlaylist(o);
+        if (cmd.ids) { if (primed) yt.loadPlaylist(cmd.ids, 0); else yt.cuePlaylist(cmd.ids, 0); }
+        else if (primed) yt.loadPlaylist(o); else yt.cuePlaylist(o);
       } else if (primed) yt.loadVideoById(cmd.id); else yt.cueVideoById(cmd.id);
     }
     function onState(e) {
       var s = e.data, d = yt.getVideoData() || {}, pl = yt.getPlaylist() || [], i = yt.getPlaylistIndex(), n;
+      if (s === 5 && stopping) return;         // 是我们停的，不是要人点
+      if (s === 3 || s === 1) stopping = false;
       if (s === 1) {
         primed = true;
         try { yt.unloadModule('captions'); yt.unloadModule('cc'); } catch (x) {}      // 关掉 YouTube 的字幕，用我们的歌词
@@ -92,6 +99,7 @@
 
     return {
       loadMix: function (seed, index) { run({seed: seed, index: index}); },
+      loadList: function (ids) { run({ids: ids}); },
       playOne: function (id) { run({id: id}); },
       play: function () { if (ready) yt.playVideo(); },
       pause: function () { if (ready) yt.pauseVideo(); },
@@ -105,7 +113,7 @@
       },
       // cue：不再自己放，排好等人点（重建一次还不行时用）
       reload: function (cue) {
-        ready = false; pending = null; accepted = ''; turn++;
+        ready = mixed = stopping = false; pending = null; accepted = ''; turn++;
         if (cue) primed = false;
         try { if (yt) yt.destroy(); } catch (e) {}
         yt = null;

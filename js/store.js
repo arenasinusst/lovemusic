@@ -4,7 +4,7 @@
   var PREFIX = 'lovemusic-', TRASH_DAYS = 30, KEEP = 300, DAY = 86400000;
   var LISTS = ['favorites', 'banned', 'folders', 'removed', 'history', 'pinned', 'recent'];
   var MAPS = ['lyricOffsets', 'lyricAnchors', 'prefs'];
-  LM.VERSION = '1.0.1';
+  LM.VERSION = '1.1.0';
 
   function isObject(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function str(x) { return typeof x === 'string' ? x : ''; }

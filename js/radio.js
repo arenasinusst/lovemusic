@@ -16,15 +16,31 @@
     var lastHeard = 0, lastReload = 0, reloads = 0;
     var hidden = false, pauseWhenPlaying = false;
     var tappedAt = 0, graceUntil = 0;      // 视频自己停下的时间；回到网页后几秒内的“暂停”算系统停的
+    var listing = false;                   // 正在放曲目单（钢琴），不是合辑
     var broken = false;                    // 断网期间歌放完了或报过错，原来那首接不上了
+    var resumeAt = 0, resumedAt = 0;       // 视频自己停了：什么时候接着放；上次接着放是什么时候
+    var touchedAt = 0;                     // 手指上次点视频画面的时间
+    var played = false, tries = 0, triedAt = 0;      // 放起来过没有；叫它放却停着时，又试了几次
     var fails = 0, retryAt = 0;            // 连着多少首放不了；歇到什么时候再试
 
     function now() { return env.now().getTime(); }
+    // 最近的播放记录，“使用指南”最下面能看：歌自己停了，靠它查原因
+    r.log = [];
+    function note(text) { var d = env.now(); r.log.push(d.toTimeString().slice(0, 8) + ' ' + text); if (r.log.length > 60) r.log.shift(); }
     function changed() { env.onChange(r); }
     function pick(list) { return list[Math.min(list.length - 1, Math.floor(env.random() * list.length))]; }
-    function ask() { wantPlay = true; recovering = false; pauseWhenPlaying = false; retryAt = 0; if (!askedAt || r.needsTap) askedAt = now(); r.needsTap = false; }
-    function pause() { wantPlay = false; askedAt = tappedAt = graceUntil = retryAt = 0; r.needsTap = false; player.pause(); }
-    function syncAvoid() { player.setAvoid(store.avoidList()); }
+    function ask() { wantPlay = true; recovering = false; pauseWhenPlaying = false; retryAt = resumeAt = 0; if (!askedAt || r.needsTap) { askedAt = now(); tries = triedAt = 0; } r.needsTap = false; }
+    function pause() { wantPlay = false; askedAt = tappedAt = graceUntil = retryAt = resumeAt = 0; r.needsTap = false; player.pause(); }
+    // 放曲目单时只躲不喜欢的：曲目就那么多，听过的也要能再放
+    function avoidList() { return listing ? store.banned.map(function (b) { return b.id; }) : store.avoidList(); }
+    function syncAvoid() { player.setAvoid(avoidList()); }
+    // 曲目单的顺序：没听过的打乱在前，听过的按多久没听排在后
+    function order(first) {
+      var ids = r.channel.seeds.filter(function (id) { return !store.banned.some(function (b) { return b.id === id; }); }), heard = store.recent, fresh = ids.filter(function (id) { return heard.indexOf(id) < 0; });
+      for (var i = fresh.length - 1; i > 0; i--) { var j = Math.min(i, Math.floor(env.random() * (i + 1))), t = fresh[i]; fresh[i] = fresh[j]; fresh[j] = t; }
+      var list = fresh.concat(ids.filter(function (id) { return heard.indexOf(id) >= 0; }).sort(function (a, b) { return heard.lastIndexOf(a) - heard.lastIndexOf(b); }));
+      return ids.indexOf(first) < 0 ? list : [first].concat(list.filter(function (id) { return id !== first; }));
+    }
 
     function pickSeed() {
       var favs = store.favorites.map(function (s) { return s.id; }), pool = r.channel.seeds;
@@ -34,17 +50,19 @@
       var fresh = pool.filter(function (s) { return recentSeeds.indexOf(s) < 0; });
       return pick(fresh.length ? fresh : pool);
     }
-    function startMix(seed) {
+    function startMix(seed, similar) {
+      var ids = r.channel.only && !similar ? order(seed) : [];
+      listing = ids.length > 0; syncAvoid();
       seed = seed || pickSeed();
       single = null; songsThisMix = 0; mixCount = 0;
       recentSeeds = recentSeeds.concat([seed]).slice(-30);
       if (r.online) r.status = '正在调频：' + r.channel.name + '…';
       ask();
-      player.loadMix(seed, Math.floor(env.random() * 7));
+      if (listing) player.loadList(ids); else player.loadMix(seed, Math.floor(env.random() * 7));
     }
     function jumpOrRemix() { ask(); if (player.jumpGood() < 0) startMix(); }
     function advance() {
-      if (single) startMix(single.id);     // 从这首出发接着放相似的
+      if (single) startMix(single.id, true);     // 从这首出发接着放相似的
       else if (!mixCount || mixIndex >= mixCount - 1 || songsThisMix >= 15) startMix();
       else jumpOrRemix();
     }
@@ -58,15 +76,18 @@
 
     function handleState(m) {
       var s = m.s, id = m.id || '';
+      if (s !== playerState) note(({'-1': '未开始', 0: '放完', 1: '在放', 2: '停了', 3: '缓冲', 5: '排好'})[s] + (s === 2 ? '（' + (!wantPlay ? '按了暂停' : hidden ? '网页在后台' : askedAt ? '叫它放却停着' : now() - touchedAt < 1500 ? '点了视频' : '自己停的') + '）' : '') + ' ' + id);
       playerState = s; heard = true;
+      if (s !== 2) resumeAt = 0;
       if (m.index >= 0) mixIndex = m.index;
       if (m.count > 0) mixCount = m.count;
       r.isPlaying = s === 1;
       positionAt = now();
-      if (s === 1) { askedAt = 0; reloads = 0; r.needsTap = false; wantPlay = !pauseWhenPlaying; if (r.status === SLEPT) r.status = ''; }
+      if (s === 1) { played = true; askedAt = 0; reloads = 0; r.needsTap = false; wantPlay = !pauseWhenPlaying; if (r.status === SLEPT) r.status = ''; }
       if (s === 2 && !askedAt && !hidden && wantPlay) {
         if (now() < graceUntil) { graceUntil = 0; ask(); player.play(); }      // 刚回到网页：是系统停的，接着放
-        else { wantPlay = false; tappedAt = now(); }                           // 用户在视频上点了暂停
+        else if (now() - touchedAt < 1500 || (resumedAt && now() - resumedAt < 8000)) { wantPlay = false; tappedAt = now(); }      // 用户在视频上点了暂停；刚接着放又停，也当成用户要停
+        else resumeAt = now() + 1000;                                          // 视频自己停的：等一秒，还停着就接着放
       }
       if (s === 3 && !askedAt && wantPlay) askedAt = now();                    // 放到一半卡住，也归看门狗管
       if (s === 5 && askedAt) r.needsTap = true;                   // 排好了，等用户点第一下
@@ -86,7 +107,7 @@
       if (!id || id === lastId || (s !== 1 && s !== 3 && s !== -1)) return;
       var song = {id: id, rawTitle: m.title || '', rawAuthor: m.author || ''};
       if (single && single.id === id && !song.rawTitle) { song.rawTitle = single.rawTitle; song.rawAuthor = single.rawAuthor; }
-      if (!single && store.avoidList().indexOf(id) >= 0) { r.status = '跳过刚听过的'; lastId = ''; jumpOrRemix(); return; }
+      if (!single && avoidList().indexOf(id) >= 0) { r.status = '跳过刚听过的'; lastId = ''; jumpOrRemix(); return; }
       lastId = id;
       r.current = song; r.position = 0; r.duration = 0;
       if (r.online) r.status = '';
@@ -121,7 +142,7 @@
       else if (m.t === 'busy') { if (askedAt) askedAt = now(); r.needsTap = false; }      // 在放广告，不是卡住
       else if (m.t === 'skipped') { if (wantPlay) ask(); r.status = '跳过刚听过的'; }
       else if (m.t === 'exhausted') { if (wantPlay) startMix(); }
-      else if (m.t === 'error') autoSkip('这首放不了，换一首');
+      else if (m.t === 'error') { note('报错 ' + m.code); autoSkip('这首放不了，换一首'); }
       changed();
     };
 
@@ -154,7 +175,10 @@
       changed();
     };
 
+    r.videoTouched = function () { touchedAt = now(); };
+
     function reload() {
+      note('重建播放器');
       lastReload = lastHeard = askedAt = now(); reloads++;
       ready = heard = false; r.isPlaying = false; lastId = ''; r.needsTap = false; recovering = true; wantPlay = true;
       r.status = reloads > 3 ? '连不上 YouTube，稍后自动重试…' : '播放器卡住了，正在重新连接…';
@@ -162,6 +186,10 @@
     }
     r.tick = function () {
       checkSleep();
+      if (playerState === 2 && played && wantPlay && !hidden && r.online) {
+        if (resumeAt && now() >= resumeAt) { ask(); resumedAt = now(); note('接着放'); player.play(); }
+        else if (askedAt && !resumeAt && tries < 3 && now() - Math.max(askedAt, triedAt) >= 2000) { tries++; triedAt = now(); note('再试第 ' + tries + ' 次'); player.play(); }
+      }
       if (retryAt && now() >= retryAt && r.online) startMix();
       if (askedAt && !hidden && r.online) {
         var waited = now() - askedAt;
@@ -173,7 +201,7 @@
     };
     r.setOnline = function (on) {
       if (on === r.online) return;
-      r.online = on;
+      r.online = on; note(on ? '有网了' : '断网');
       if (!on) r.status = OFFLINE;
       else {
         r.status = '';
@@ -187,7 +215,7 @@
     };
     // 切走再回来：iPad 会把视频停掉，回来接着放；放不起来 3 秒后会提示点一下
     r.setVisible = function (on) {
-      hidden = !on;
+      hidden = !on; note(on ? '回到网页' : '离开网页或锁屏');
       if (!on && tappedAt && now() - tappedAt < 1000) wantPlay = true;       // 正要切走时停的，也是系统停的
       if (on && wantPlay) graceUntil = now() + 3000;
       if (on && wantPlay && !r.isPlaying && ready && !r.needsTap && r.online) { askedAt = 0; ask(); player.play(); }

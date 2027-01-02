@@ -183,7 +183,7 @@
     channelsKey = key;
     var nav = $('#channels'), left = nav.scrollLeft; nav.textContent = '';
     function add(c) { nav.appendChild(pill(c.name, function () { radio.select(c); }, c.id === radio.channel.id)); }
-    add(LM.channels.personal); add(LM.channels.hearts);
+    add(LM.channels.personal); add(LM.channels.hearts); add(LM.channels.piano);
     if (radio.channel.id.indexOf('folder:') === 0) nav.appendChild(pill(radio.channel.name, function () {}, true));
     nav.appendChild(h('span', {class: 'sep'}));
     list.forEach(function (c) {
@@ -267,6 +267,10 @@
   $('#b-close').addEventListener('click', closePanel); $('#shade').addEventListener('click', closePanel);
   addList($('#record-lyrics'), null);
   store.onChange(function () { draw(); });
+  // 手指点到视频（别的网站的画面）时，这个网页会失去焦点：靠它分清“用户点了视频”和“视频自己停了”。再把焦点拿回来，下次还能认出
+  window.addEventListener('blur', function () {
+    setTimeout(function () { var f = document.activeElement; if (!f || f.tagName !== 'IFRAME') return; radio.videoTouched(); f.blur(); window.focus(); }, 0);
+  });
   window.addEventListener('resize', layout);
   window.addEventListener('orientationchange', function () { setTimeout(layout, 300); });
   window.addEventListener('online', function () { radio.setOnline(true); });
